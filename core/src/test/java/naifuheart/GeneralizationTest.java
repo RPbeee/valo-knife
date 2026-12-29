@@ -146,9 +146,11 @@ final class GeneralizationTest {
 
     @Test
     void registryRegistersSelectsAndCycles() {
-        int before = KnifeRegistry.count();
+        assertTrue(KnifeRegistry.count() >= 6);
+        assertTrue(KnifeRegistry.select("skymage") || KnifeRegistry.current().id().equals("skymage"));
         assertEquals("skymage", KnifeRegistry.current().id());
 
+        int before = KnifeRegistry.count();
         StandardKnife k = StandardKnife.builder("sample_karambit", "Sample Karambit", "/naifuheart/sample.bin").build();
         KnifeRegistry.register(k);
         assertEquals(before + 1, KnifeRegistry.count());
@@ -158,6 +160,37 @@ final class GeneralizationTest {
 
         assertTrue(KnifeRegistry.next());
         assertEquals("skymage", KnifeRegistry.current().id());
+    }
+
+    @Test
+    void loadsAllBundledKnivesAndSoundHeaders() throws IOException {
+        for (String id : new String[] {"skymage", "prime_karambit", "rgx_karambit", "vct25_karambit", "blackmarket_butterfly", "recon_balisong"}) {
+            KnifeSpec spec = KnifeRegistry.all().stream().filter(s -> s.id().equals(id)).findFirst().orElseThrow();
+            byte[] bytes;
+            try (InputStream in = Knife.class.getResourceAsStream(spec.modelResource())) {
+                assertNotNull(in, "Missing model for " + id);
+                bytes = in.readAllBytes();
+            }
+            Knife knife = new Knife(ByteBuffer.allocateDirect(bytes.length).put(bytes).flip(), spec);
+            assertTrue(knife.boneCount > 115 && knife.boneCount <= Gpu.MAX_BONES, id + " boneCount");
+            assertTrue(knife.sectionCount >= 2, id + " sectionCount");
+
+            Animator anim = new Animator(spec, knife);
+            anim.equip(0.0);
+            Knife.Pose pose = knife.newPose();
+            anim.pose(0.5, pose);
+            float[][] bones = knife.place(pose);
+            assertEquals(knife.boneCount, bones.length);
+
+            if (spec.soundResource() != null) {
+                try (InputStream in = Knife.class.getResourceAsStream(spec.soundResource())) {
+                    assertNotNull(in, "Missing sounds for " + id);
+                    byte[] header = in.readNBytes(4);
+                    int magic = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                    assertEquals(0x3153484E, magic, "Invalid NHS1 header for " + id);
+                }
+            }
+        }
     }
 
     private static ByteBuffer buildSyntheticKarambitNha8() {

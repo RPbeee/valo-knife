@@ -15,6 +15,31 @@ public final class KnifeRegistry {
 
     static {
         register(SkymageKnife.INSTANCE);
+        register(StandardKnife.builder("prime_karambit", "Prime//2.0 Karambit", "/naifuheart/prime_karambit.bin")
+                .soundResource("/naifuheart/prime_karambit_sounds.bin")
+                .idle(0).equip(1).attacks(2, 3, 4).altAttacks(5).inspect(6)
+                .emissiveBoost(.4f)
+                .build());
+        register(StandardKnife.builder("rgx_karambit", "RGX 11z Pro Karambit", "/naifuheart/rgx_karambit.bin")
+                .soundResource("/naifuheart/rgx_karambit_sounds.bin")
+                .idle(0).equip(1).attacks(2, 3, 4, 5).altAttacks(6).inspect(7)
+                .inspectLoop(97, 111, false)
+                .emissiveBoost(.5f)
+                .build());
+        register(StandardKnife.builder("vct25_karambit", "VCT 2025 Karambit", "/naifuheart/vct25_karambit.bin")
+                .soundResource("/naifuheart/vct25_karambit_sounds.bin")
+                .idle(0).equip(1).attacks(2, 3, 4, 5).altAttacks(6).inspect(7)
+                .inspectLoop(32, 143, false)
+                .emissiveBoost(.3f)
+                .build());
+        register(StandardKnife.builder("blackmarket_butterfly", "Black.Market Butterfly Knife", "/naifuheart/blackmarket_butterfly.bin")
+                .soundResource("/naifuheart/butterfly_sounds.bin")
+                .idle(0).equip(1).attacks(2, 3, 4).altAttacks(5).inspect(6)
+                .build());
+        register(StandardKnife.builder("recon_balisong", "Recon Balisong", "/naifuheart/recon_balisong.bin")
+                .soundResource("/naifuheart/butterfly_sounds.bin")
+                .idle(0).equip(1).attacks(2, 3, 4).altAttacks(5).inspect(6)
+                .build());
     }
 
     private KnifeRegistry() {}

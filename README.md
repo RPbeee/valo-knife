@@ -4,8 +4,16 @@ valoのナイフをマインクラフト上で再現するプロジェクト
 
 ## 操作
 - `0`: ナイフを出す / しまう
-- `Y`: ナイフを眺める（インスペクト）
-- `-`: 登録済みナイフを切り替える（2本以上登録されている場合）
+- `Y`: ナイフを眺める（インスペクト / RGX・VCT25 は無限スピン対応）
+- `-`: ナイフを切り替える
+
+## 収録ナイフ
+1. Skymage (Suit of Aeris)
+2. Prime//2.0 Karambit
+3. RGX 11z Pro Karambit
+4. VCT 2025 Karambit
+5. Black.Market Butterfly Knife
+6. Recon Balisong
 
 ## 新しいナイフ（カランビット等）の追加方法
 1. モデルバイナリ（`NHA8` 形式、または既存互換 `NHA7` 形式）と任意でサウンドバイナリを `core/src/main/resources/naifuheart/` に配置します。
