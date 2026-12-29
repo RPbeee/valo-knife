@@ -1,7 +1,6 @@
 package naifuheart;
 
 import static naifuheart.Knife.*;
-import static naifuheart.Vec.smooth;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -16,12 +15,13 @@ final class Painter {
     private static final int BLOOM = 270;           // height of the blurred glow
     private static final Object[] NONE = {};
 
+    private final KnifeSpec spec;
     private final Knife knife;
     private final Gpu gpu;
-    private final Effects effects;
+    private final FxBuilder fx;
     private final Textures textures;
     private ByteBuffer file;
-    private final ByteBuffer uniforms = MemoryUtil.memAlloc(Gpu.UNIFORMS_SIZE), sparks = MemoryUtil.memAlloc(Gpu.SPARKS_SIZE);
+    private ByteBuffer uniforms = MemoryUtil.memAlloc(Gpu.UNIFORMS_SIZE), sparks = MemoryUtil.memAlloc(Gpu.SPARKS_SIZE);
 
     private int width, height, sceneWidth, sceneHeight, bloomWidth;
     private Object color, glow, depth;
@@ -30,11 +30,12 @@ final class Painter {
     private float time;
 
     /** Frees {@code file}, which the knife reads from, as soon as everything is on the GPU. */
-    Painter(Knife knife, ByteBuffer file, Gpu gpu) {
+    Painter(KnifeSpec spec, Knife knife, ByteBuffer file, Gpu gpu) {
+        this.spec = spec;
         this.knife = knife;
         this.file = file;
         this.gpu = gpu;
-        effects = new Effects(knife);
+        this.fx = new FxBuilder(knife);
         ByteBuffer vertices = MemoryUtil.memAlloc(knife.vertexCount * 40);
         for (int i = 0; i < knife.vertexCount; ++i) vertices.put(knife.vertices.slice(i * 32, 32)).put(knife.influences.slice(i * 8, 8));
         gpu.geometry(vertices.flip(), knife.indices);
@@ -49,6 +50,27 @@ final class Painter {
         MemoryUtil.memFree(file);
         file = null;
         return true;
+    }
+
+    /** Releases GPU textures, render targets, and native buffers owned by this painter. Render thread only. */
+    void destroy() {
+        textures.destroy(gpu);
+        for (Object o : new Object[] {color, glow, depth, bloom[0], bloom[1]}) if (o != null) gpu.destroy(o);
+        color = glow = depth = bloom[0] = bloom[1] = null;
+        halves.forEach(gpu::destroy);
+        halves.clear();
+        if (file != null) {
+            MemoryUtil.memFree(file);
+            file = null;
+        }
+        if (uniforms != null) {
+            MemoryUtil.memFree(uniforms);
+            uniforms = null;
+        }
+        if (sparks != null) {
+            MemoryUtil.memFree(sparks);
+            sparks = null;
+        }
     }
 
     private void resize(int width, int height) {
@@ -98,38 +120,41 @@ final class Painter {
     }
 
     private List<Gpu.Draw> scene(Animator anim, double t) {
-        Pose pose = new Pose();
+        Pose pose = knife.newPose();
         anim.pose(t, pose);
         float[][] bones = knife.place(pose);
-        for (int i = 0; i < BONES; ++i) for (float x : times(bones[i], knife.inverse[i])) uniforms.putFloat(x);
+        for (int i = 0; i < knife.boneCount; ++i) for (float x : times(bones[i], knife.inverse[i])) uniforms.putFloat(x);
+        uniforms.position(Gpu.SKELETON_SIZE);
 
         List<Gpu.Draw> draws = new ArrayList<>();
-        boolean inspecting = anim.playing(t) && anim.clip == INSPECT;
-        float frame = anim.frame(t), sheen = inspecting ? -30 + (frame - 118) * 4 : 1000;
-        Look arms = new Look();
-        if (inspecting) arms.glow = .6f * smooth(98, 100, frame) * (1 - smooth(105, 116, frame));
-        section(draws, Pipe.MESH, 0, arms, 1000);
+        float frame = anim.frame(t), sheen = spec.sheen(anim, t);
+        int armSection = spec.armSection();
+        if (armSection >= 0 && armSection < knife.sectionCount) {
+            section(draws, Pipe.MESH, armSection, spec.armLook(anim, t), 1000);
+        }
 
-        Look[] looks = new Look[SECTIONS];
-        for (int s = 1; s < SECTIONS; ++s) if (pose.shows(s)) looks[s] = anim.look(t, s);
-        // Fading cards last.
+        Look[] looks = new Look[knife.sectionCount];
+        for (int s = 0; s < knife.sectionCount; ++s) {
+            if (s != armSection && pose.shows(s)) looks[s] = anim.look(t, s);
+        }
+        // Fading sections (e.g., burning cards) last.
         for (boolean late : new boolean[] {false, true})
-            for (int s = 1; s < SECTIONS; ++s)
+            for (int s = 0; s < knife.sectionCount; ++s)
                 if (looks[s] != null && looks[s].alpha > 0 && looks[s].reach > 0 && looks[s].gone > 0 == late) section(draws, Pipe.MESH, s, looks[s], sheen);
 
         for (Layer l : knife.layers)
-            if (l.section() >= 0 && looks[l.section()] != null && looks[l.section()].reach > 0)
+            if (l.section() >= 0 && l.section() < knife.sectionCount && looks[l.section()] != null && looks[l.section()].reach > 0)
                 layer(draws, Pipe.DECOR, l, 0, 0, frame(l.section(), looks[l.section()], 1000));
         // A slash outlives the combo step that made it.
         slash(draws, anim.last, (float) ((t - anim.lastAt) * FRAME_RATE));
         if (anim.playing(t)) slash(draws, anim.clip, frame);
-        for (int s = 1; s < SECTIONS; ++s) {
-            if (looks[s] == null || looks[s].reach > 1.5f) continue;
-            Look look = anim.look(t, s);
-            look.alpha = look.breaking ? .45f * (1 - smooth(.7f, 1, 1 - look.reach)) : smooth(3, 6, look.since);
-            if (look.alpha > 0) section(draws, Pipe.WISP, s, look, 1000);
+        for (int s = 0; s < knife.sectionCount; ++s) {
+            if (looks[s] == null) continue;
+            Look wisp = spec.wispLook(anim, t, s, looks[s]);
+            if (wisp != null && wisp.alpha > 0) section(draws, Pipe.WISP, s, wisp, 1000);
         }
-        effects.build(anim, t, pose, bones, sparks);
+        fx.reset(sparks);
+        spec.buildEffects(anim, t, pose, bones, fx);
         int count = sparks.position() / Gpu.SPARK_SIZE - 3;
         if (count > 0) draws.add(new Gpu.Draw(Pipe.FX, NONE, 0, frame(0, 0, 0, 0), 0, 3, count));
         return draws;
@@ -172,11 +197,10 @@ final class Painter {
 
     /** The Frame block of a section. */
     private int frame(int index, Look look, float sheen) {
-        int material = knife.sections[index].material();
+        int mode = spec.shaderMode(knife, index);
         float low = knife.boxes[index].low().z(), high = knife.boxes[index].high().z();
-        float grip = material == DAGGER ? (low + high) / 2 : Math.max(low, Math.min(high, 0));
-        if (look.breaking) grip = material == SWORD ? low : Math.max(low, -4);
-        return frame(new float[] {material, look.reach, look.glow, look.alpha, low - .01f, grip, high + .01f, sheen}, time, look.ragged, look.lit, look.gone);
+        float grip = spec.grip(knife, index, look);
+        return frame(new float[] {mode, look.reach, look.glow, look.alpha, low - .01f, grip, high + .01f, sheen}, time, look.ragged, look.lit, look.gone);
     }
 
     private int frame(float x, float y, float z, float w) { return frame(new float[8], time + x, y, z, w); }

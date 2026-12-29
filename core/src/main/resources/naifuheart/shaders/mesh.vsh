@@ -1,5 +1,5 @@
 // Compiled twice: LAYER lifts a glowing skin just in front of the metal it covers.
-layout(std140) uniform Skeleton { vec4 bones[429]; };      // 143 matrices of three rows
+layout(std140) uniform Skeleton { vec4 bones[768]; };      // up to 256 matrices of three rows
 
 LOC(0) in vec3 Position;
 LOC(1) in vec3 Normal;

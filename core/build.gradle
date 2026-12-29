@@ -11,6 +11,14 @@ dependencies {
     compileOnly "org.lwjgl:lwjgl-openal:$lwjgl"
     compileOnly "org.lwjgl:lwjgl-stb:$lwjgl"
     compileOnly 'org.slf4j:slf4j-api:2.0.1'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.slf4j:slf4j-simple:2.0.1'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -14,6 +14,7 @@ import org.lwjgl.openal.ALC10;
 import org.lwjgl.stb.STBVorbis;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.libc.LibCStdlib;
 
 /**
  * Plays the sounds of a clip along with its animation. Every take is all that is heard during one whole clip,
@@ -29,9 +30,10 @@ final class Sounds {
     /** What is heard during one clip: a part of the decoded audio. */
     record Take(int clip, int first, int count) {}
 
+    private final KnifeSpec.Clips clips;
     final float[][] marks;                  // when a clip's sounds begin, in seconds
     final Take[] takes;
-    final ShortBuffer audio;                // stereo
+    ShortBuffer audio;                      // stereo
     private final int[] buffers;
     private final Voice[] voices = {new Voice(), new Voice(), new Voice(), new Voice()};
     private final Random random = new Random();
@@ -55,7 +57,8 @@ final class Sounds {
         }
     }
 
-    Sounds(ByteBuffer file) throws IOException {
+    Sounds(ByteBuffer file, KnifeSpec spec) throws IOException {
+        this.clips = spec.clips();
         file.order(ByteOrder.LITTLE_ENDIAN);
         if (file.getInt() != 0x3153484E) throw new IOException("Not a sound file");
         marks = new float[file.getInt()][];
@@ -75,24 +78,50 @@ final class Sounds {
         }
     }
 
-    static Sounds load() throws IOException {
+    static Sounds load(KnifeSpec spec) throws IOException {
+        String resource = spec.soundResource();
+        if (resource == null) return null;
         byte[] data;
-        try (InputStream in = Sounds.class.getResourceAsStream("/naifuheart/sounds.bin")) {
+        try (InputStream in = Sounds.class.getResourceAsStream(resource)) {
+            if (in == null) throw new IOException("Missing sound resource: " + resource);
             data = in.readAllBytes();
         }
         ByteBuffer file = MemoryUtil.memAlloc(data.length);
         try {
-            return new Sounds(file.put(data).flip());
+            return new Sounds(file.put(data).flip(), spec);
         } finally {
             MemoryUtil.memFree(file);
         }
     }
 
+    /** Stops playback and releases OpenAL and decoded audio resources. Render thread only. */
+    void close() {
+        if (ALC10.alcGetCurrentContext() != 0) {
+            for (Voice v : voices) {
+                if (v.source != 0 && AL10.alIsSource(v.source)) {
+                    AL10.alSourceStop(v.source);
+                    AL10.alDeleteSources(v.source);
+                }
+                v.source = 0;
+                v.active = false;
+            }
+            for (int i = 0; i < buffers.length; ++i) {
+                if (buffers[i] != 0 && AL10.alIsBuffer(buffers[i])) AL10.alDeleteBuffers(buffers[i]);
+                buffers[i] = 0;
+            }
+        }
+        current = null;
+        if (audio != null) {
+            LibCStdlib.free(audio);
+            audio = null;
+        }
+    }
+
     /** Call every frame. {@code held}: the knife is on screen. {@code volume}: what the game's settings ask for. */
     void update(Animator animator, boolean held, double t, float volume) {
-        if (broken) return;
+        if (broken || audio == null) return;
         try {
-            boolean begins = held && animator.clip != Knife.IDLE && animator.at != heard, active = false;
+            boolean begins = held && animator.clip != clips.idle() && animator.at != heard, active = false;
             for (Voice v : voices) active |= v.active;
             if (!begins && !active) return;
             if (!open()) {
@@ -129,13 +158,15 @@ final class Sounds {
      */
     double end(int clip, double age, boolean combo) {
         if (combo && age < IN_COMBO) return age + CROSS;
-        for (float mark : marks[clip]) if (mark > age) return Math.max(mark, age + CROSS);
+        if (clip >= 0 && clip < marks.length) {
+            for (float mark : marks[clip]) if (mark > age) return Math.max(mark, age + CROSS);
+        }
         return 100;
     }
 
     private void play(int clip, double start, double t, float volume) {
         if (current != null) {
-            boolean combo = clip == current.clip + 1 && clip > Knife.ATTACK1 && clip <= Knife.ATTACK4;
+            boolean combo = clips.isComboStep(current.clip, clip);
             current.stop(end(current.clip, t - current.start, combo), t);
             current = null;
         }

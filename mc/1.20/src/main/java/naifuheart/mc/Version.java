@@ -8,7 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Inventory;
 
 final class Version {
-    static final int TOGGLE = InputConstants.KEY_0, INSPECT = InputConstants.KEY_Y;
+    static final int TOGGLE = InputConstants.KEY_0, INSPECT = InputConstants.KEY_Y, SWITCH = InputConstants.KEY_MINUS;
 
     static KeyMapping key(String name, int code) { return new KeyMapping(name, code, "key.categories.misc"); }
     static int slot(Inventory inventory) { return inventory.selected; }

@@ -1,0 +1,245 @@
+package naifuheart;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import org.junit.jupiter.api.Test;
+
+final class GeneralizationTest {
+
+    @Test
+    void loadsLegacySkymageAssetAndRunsCombo() throws IOException {
+        byte[] bytes;
+        try (InputStream in = Knife.class.getResourceAsStream(SkymageKnife.INSTANCE.modelResource())) {
+            assertNotNull(in, "skymage.bin should be present");
+            bytes = in.readAllBytes();
+        }
+        ByteBuffer buf = ByteBuffer.allocateDirect(bytes.length).put(bytes).flip();
+        Knife knife = new Knife(buf, SkymageKnife.INSTANCE);
+
+        assertEquals(115, knife.armsCount);
+        assertEquals(15, knife.rightCount);
+        assertEquals(13, knife.leftCount);
+        assertEquals(143, knife.boneCount);
+        assertEquals(17, knife.sectionCount);
+        assertEquals(5, knife.materialCount);
+        assertEquals(8, knife.clipCount);
+
+        Animator anim = new Animator(SkymageKnife.INSTANCE, knife);
+        anim.equip(1.0);
+        assertEquals(SkymageKnife.EQUIP, anim.clip);
+
+        // 4-hit combo cadence (30 frames = 0.5s busy)
+        anim.update(1.5, true, false, false);
+        assertEquals(SkymageKnife.ATTACK1, anim.clip);
+        anim.update(1.6, false, false, false);
+        anim.update(2.0, true, false, false);
+        assertEquals(SkymageKnife.ATTACK2, anim.clip);
+        anim.update(2.1, false, false, false);
+        anim.update(2.5, true, false, false);
+        assertEquals(SkymageKnife.ATTACK3, anim.clip);
+        anim.update(2.6, false, false, false);
+        anim.update(3.0, true, false, false);
+        assertEquals(SkymageKnife.ATTACK4, anim.clip);
+        anim.update(3.1, false, false, false);
+        anim.update(3.5, true, false, false);
+        assertEquals(SkymageKnife.ATTACK1, anim.clip);
+
+        // Pose, shader modes, looks, and Skymage effects
+        Knife.Pose pose = knife.newPose();
+        anim.pose(3.6, pose);
+        float[][] bones = knife.place(pose);
+        assertEquals(143, bones.length);
+        assertEquals(KnifeSpec.ShaderMode.ARMS, SkymageKnife.INSTANCE.shaderMode(knife, 0));
+        assertEquals(KnifeSpec.ShaderMode.SKYMAGE_WEAPON, SkymageKnife.INSTANCE.shaderMode(knife, 2));
+        assertEquals(KnifeSpec.ShaderMode.SKYMAGE_CARD, SkymageKnife.INSTANCE.shaderMode(knife, 8));
+
+        ByteBuffer sparks = ByteBuffer.allocateDirect(Gpu.SPARKS_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        FxBuilder fx = new FxBuilder(knife);
+        fx.reset(sparks);
+        SkymageKnife.INSTANCE.buildEffects(anim, 3.6, pose, bones, fx);
+        assertTrue(sparks.position() >= 0);
+    }
+
+    @Test
+    void loadsNha8KarambitWithPartHierarchyAndInspectLoops() {
+        StandardKnife karambit = StandardKnife.builder("test_karambit", "Test Karambit", "/unused.bin")
+                .attacks(2, 3)
+                .altAttacks(4)
+                .inspect(5)
+                .inspectLoop(10, 30, false)
+                .trailSections(1)
+                .build();
+
+        ByteBuffer nha8 = buildSyntheticKarambitNha8();
+        Knife knife = new Knife(nha8, karambit);
+
+        assertEquals(2, knife.armsCount);
+        assertEquals(2, knife.rightCount);
+        assertEquals(0, knife.leftCount);
+        assertEquals(4, knife.boneCount);
+        assertEquals(2, knife.sectionCount);
+        assertEquals(2, knife.materialCount);
+        assertEquals(6, knife.clipCount);
+        assertEquals(-1, knife.partParents[0]);
+        assertEquals(0, knife.partParents[1]);
+
+        assertEquals(KnifeSpec.ShaderMode.ARMS, karambit.shaderMode(knife, 0));
+        assertEquals(KnifeSpec.ShaderMode.STANDARD, karambit.shaderMode(knife, 1));
+
+        // Verify hierarchical part transform: arm root (0) -> rightPoint (1) -> ring (part 0, +10 X) -> blade (part 1, +5 X)
+        Knife.Pose pose = knife.newPose();
+        knife.sample(0, 0, pose);
+        float[][] bones = knife.place(pose);
+        // Camera is at arm bone 0 with identity transform, Unreal X forward -> view Z forward.
+        // RightPoint at (0,0,0), ring at (+10, 0, 0) in Unreal -> view Z = 10; blade child at (+5, 0, 0) -> view Z = 15.
+        assertEquals(10f, bones[2][11], 1e-3f);
+        assertEquals(15f, bones[3][11], 1e-3f);
+
+        // 2-hit combo: 2 -> 3 -> 2
+        Animator anim = new Animator(karambit, knife);
+        anim.update(0.0, true, false, false);
+        assertEquals(2, anim.clip);
+        anim.update(0.1, false, false, false);
+        anim.update(0.5, true, false, false);
+        assertEquals(3, anim.clip);
+        anim.update(0.6, false, false, false);
+        anim.update(1.0, true, false, false);
+        assertEquals(2, anim.clip);
+
+        // Infinite inspect spin loop (frames 10..30)
+        anim.update(2.0, false, false, false); // past clip end -> idle
+        assertEquals(0, anim.clip);
+        anim.update(2.1, false, false, true);
+        assertEquals(5, anim.clip);
+        anim.update(2.2, false, false, false);
+        // After 1.0s (60 frames), raw frame 60 wraps into [10, 30): 10 + (60 - 10) % 20 = 20
+        assertTrue(anim.playing(3.1));
+        assertEquals(20f, anim.frame(3.1), 1e-2f);
+
+        // Pressing inspect again exits loop and finishes outro
+        anim.update(3.1, false, false, true);
+        assertTrue(anim.playing(3.15));
+        anim.update(5.0, false, false, false);
+        assertEquals(0, anim.clip);
+
+        // Hold-to-loop variant
+        StandardKnife holdKarambit = StandardKnife.builder("hold_karambit", "Hold Karambit", "/unused.bin")
+                .attacks(2, 3)
+                .altAttacks(4)
+                .inspect(5)
+                .inspectLoop(10, 30, true)
+                .build();
+        Animator holdAnim = new Animator(holdKarambit, knife);
+        holdAnim.update(1.0, false, false, true);
+        assertEquals(5, holdAnim.clip);
+        holdAnim.update(2.0, false, false, true); // still holding -> still looping
+        assertTrue(holdAnim.playing(2.0));
+        assertEquals(20f, holdAnim.frame(2.0), 1e-2f);
+        holdAnim.update(2.0, false, false, false); // released -> exits after remaining outro frames
+        holdAnim.update(4.0, false, false, false);
+        assertEquals(0, holdAnim.clip);
+    }
+
+    @Test
+    void registryRegistersSelectsAndCycles() {
+        int before = KnifeRegistry.count();
+        assertEquals("skymage", KnifeRegistry.current().id());
+
+        StandardKnife k = StandardKnife.builder("sample_karambit", "Sample Karambit", "/naifuheart/sample.bin").build();
+        KnifeRegistry.register(k);
+        assertEquals(before + 1, KnifeRegistry.count());
+        assertTrue(KnifeRegistry.select("sample_karambit"));
+        assertEquals("sample_karambit", KnifeRegistry.current().id());
+        assertFalse(KnifeRegistry.select("sample_karambit"));
+
+        assertTrue(KnifeRegistry.next());
+        assertEquals("skymage", KnifeRegistry.current().id());
+    }
+
+    private static ByteBuffer buildSyntheticKarambitNha8() {
+        ByteBuffer b = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.LITTLE_ENDIAN);
+        int arms = 2, right = 2, left = 0, parts = 2, bones = 4;
+        int materials = 2, clips = 6, sections = 2;
+        int verts = 6, indices = 6;
+
+        // Header
+        b.putInt(Knife.MAGIC_V8);
+        b.putInt(arms).putInt(right).putInt(left);
+        b.putInt(materials).putInt(clips).putInt(0);
+        b.putInt(0).putInt(1).putInt(-1); // camera=0, rightPoint=1, leftPoint=-1
+
+        // Arm parents & weapon partParents (blade -> ring)
+        b.putInt(-1).putInt(0);
+        b.putInt(-1).putInt(0);
+
+        // Inverse bind matrices (identity 3x4)
+        for (int i = 0; i < bones; ++i) {
+            putIdentity3x4(b);
+        }
+
+        // Geometry: 2 triangles (one arm section, one blade section)
+        b.putInt(verts).putInt(indices).putInt(sections);
+        for (int v = 0; v < verts; ++v) {
+            float x = (v % 3 == 1) ? 1 : 0;
+            float y = (v % 3 == 2) ? 1 : 0;
+            float z = v >= 3 ? 2 : 0;
+            b.putFloat(x).putFloat(y).putFloat(z); // pos
+            b.putFloat(0).putFloat(0).putFloat(1); // normal
+            b.putFloat(x).putFloat(y);             // uv
+        }
+        for (int v = 0; v < verts; ++v) {
+            byte bone = (byte) (v < 3 ? 1 : 3);
+            b.put(bone).put((byte) 0).put((byte) 0).put((byte) 0);
+            b.put((byte) 255).put((byte) 0).put((byte) 0).put((byte) 0);
+        }
+        for (int i = 0; i < indices; ++i) b.putInt(i);
+
+        // Sections
+        b.putInt(0).putInt(3).putInt(0).putInt(0).putInt(1); // arm
+        b.putInt(3).putInt(3).putInt(1).putInt(1).putInt(3); // blade
+
+        // 0 layers
+        b.putInt(0);
+
+        // 6 clips, 45 frames each
+        int frames = 45;
+        for (int c = 0; c < clips; ++c) {
+            b.putInt(frames);
+            for (int f = 0; f < frames; ++f) {
+                // arm 0 (camera) and arm 1 (rightPoint): identity quat (0,0,0,1), pos (0,0,0)
+                for (int a = 0; a < arms; ++a) {
+                    b.putFloat(0).putFloat(0).putFloat(0).putFloat(1).putFloat(0).putFloat(0).putFloat(0);
+                }
+            }
+            for (int f = 0; f < frames; ++f) {
+                // part 0 (ring): +10 X, scale 1; part 1 (blade child of ring): +5 X, scale 1
+                b.putFloat(0).putFloat(0).putFloat(0).putFloat(1).putFloat(10).putFloat(0).putFloat(0).putFloat(1);
+                b.putFloat(0).putFloat(0).putFloat(0).putFloat(1).putFloat(5).putFloat(0).putFloat(0).putFloat(1);
+            }
+            for (int f = 0; f < frames; ++f) b.putInt(0b11);
+        }
+
+        // Materials: mat 0 uses uncompressed 1x1 RGBA8; mat 1 omits all 4 slots (fallback 1x1)
+        for (int slot = 0; slot < 4; ++slot) {
+            b.putInt(28).putInt(1).putInt(1).putInt(1).putInt(4);
+            b.put((byte) 200).put((byte) 150).put((byte) 100).put((byte) 255);
+        }
+        for (int slot = 0; slot < 4; ++slot) {
+            b.putInt(0).putInt(0).putInt(0).putInt(0).putInt(0);
+        }
+
+        // 0 effect pictures
+        b.putInt(0);
+        return b.flip();
+    }
+
+    private static void putIdentity3x4(ByteBuffer b) {
+        b.putFloat(1).putFloat(0).putFloat(0).putFloat(0);
+        b.putFloat(0).putFloat(1).putFloat(0).putFloat(0);
+        b.putFloat(0).putFloat(0).putFloat(1).putFloat(0);
+    }
+}

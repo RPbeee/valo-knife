@@ -105,10 +105,14 @@ final class GameGpu implements Gpu {
     }
 
     @Override public void geometry(ByteBuffer vertices, ByteBuffer indices) {
+        if (this.vertices != null) this.vertices.close();
+        if (this.indices != null) this.indices.close();
         this.vertices = device.createBuffer(() -> "NaifuHeart vertices", GpuBuffer.USAGE_VERTEX, vertices);
         this.indices = device.createBuffer(() -> "NaifuHeart indices", GpuBuffer.USAGE_INDEX, indices);
-        for (Pipe pipe : Pipe.values()) pipelines.put(pipe, pipeline(pipe));
-        compile();      // now, so that the first use does not stutter
+        if (pipelines.isEmpty()) {
+            for (Pipe pipe : Pipe.values()) pipelines.put(pipe, pipeline(pipe));
+            compile();      // now, so that the first use does not stutter
+        }
     }
 
     /** Does nothing for those that are compiled. Reloading resources drops them all, and the game knows nothing of our shaders. */

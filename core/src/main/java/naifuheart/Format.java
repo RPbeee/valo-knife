@@ -11,10 +11,12 @@ public enum Format {
 
     static Format of(int dxgi) {
         return switch (dxgi) {
+            case 28 -> RGBA8;
+            case 49 -> RG8;
             case 71 -> BC1;
             case 83 -> BC5;
             case 98 -> BC7;
-            default -> throw new IllegalArgumentException("skymage.bin is damaged: format " + dxgi);
+            default -> throw new IllegalArgumentException("Model file is damaged: format " + dxgi);
         };
     }
 

@@ -17,7 +17,7 @@ public interface Gpu {
 
     void destroy(Object texture);
 
-    /** Position, normal and uv as floats; four bones and weights as bytes; 32 bit indices. */
+    /** Position, normal and uv as floats; four bones and weights as bytes; 32 bit indices. Replaces any prior geometry. */
     void geometry(ByteBuffer vertices, ByteBuffer indices);
 
     /** Draws everything. The uniforms start with the skeleton; {@code sparks} are the vertices of the other pipes. */
@@ -32,6 +32,8 @@ public interface Gpu {
      */
     record Draw(Pipe pipe, Object[] textures, int clamp, int frame, int layer, int first, int count) {}
 
-    int SKELETON_SIZE = Knife.BONES * 48, FRAME_SIZE = 64, LAYER_SIZE = 96, ALIGNMENT = 256;
-    int UNIFORMS_SIZE = 1 << 16, SPARK_SIZE = Effects.STRIDE, SPARKS_SIZE = (Effects.LIMIT + 3) * SPARK_SIZE;
+    /** Maximum bone count supported by 8-bit bone indices and the Skeleton uniform block (256 * 48 = 12288 B < 16 KB). */
+    int MAX_BONES = 256;
+    int SKELETON_SIZE = MAX_BONES * 48, FRAME_SIZE = 64, LAYER_SIZE = 96, ALIGNMENT = 256;
+    int UNIFORMS_SIZE = 1 << 16, SPARK_SIZE = FxBuilder.STRIDE, SPARKS_SIZE = (FxBuilder.LIMIT + 3) * SPARK_SIZE;
 }

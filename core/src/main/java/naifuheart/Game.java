@@ -8,8 +8,11 @@ public interface Game {
     /** The selected hotbar slot. */
     int slot();
 
-    /** Whether the key was pressed since the last call. */
+    /** Whether the equip toggle key was pressed since the last call. */
     boolean toggled();
+
+    /** Whether the knife-switch key was pressed since the last call. */
+    default boolean switched() { return false; }
 
     boolean attacks();
     boolean usesAlternate();

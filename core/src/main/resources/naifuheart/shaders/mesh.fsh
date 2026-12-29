@@ -55,14 +55,17 @@ void main() {
 
     vec3 emission = vec3(0.0), c;
     float alpha = look.w;
-    if (look.x < .5) {                                      // arms: metal, roughness, occlusion, emission
+    if (look.x < .5) {                                      // mode 0: arms (metal, roughness, occlusion, emission)
         c = lit(N, V, base, vec3(mrs.r, mrs.g, .5), mrs.b);
         c = mix(c, (dot(c, vec3(.4)) + .04) * vec3(.75, .22, 1.1), look.z);     // caught in the light of the change
         color = vec4(encode(c), 1.0);
         glow = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    if (look.x > 3.5) {                                     // cards
+    if (look.x < 1.5) {                                     // mode 1: standard PBR weapon (karambits, knives, etc.)
+        c = lit(N, V, base, mrs, mask.r);
+        emission = base * mask.b * (1.0 + look.z);
+    } else if (look.x > 2.5) {                              // mode 3: skymage cards
         float light = misc.z, gone = misc.w;
         float ink = ramp(.06, .28, dot(base, vec3(.3, .6, .1))), line = ramp(.45, .95, mask.g) * step(.475, uv.y);
         // One face spans the lower half of the picture, the halves of the other share the upper one.
@@ -89,7 +92,7 @@ void main() {
             c = vec3(0.0);
             alpha = mix(1.0, mix(.45, .8, outline), ramp(.32, .5, gone)) * (1.0 - ramp(.45, 1.0, gone));
         }
-    } else {
+    } else {                                                // mode 2: skymage weapons
         c = lit(N, V, base, mrs, mask.r) * .55;
         c *= saturate(.1 + dot(c, vec3(.33)) / .13);        // the reference sinks quickly into black
         float sheen = exp2(-sq((local.z - span.w) * .35));

@@ -13,6 +13,7 @@ public final class ThisGame implements Game {
     // Shown as they are: without Fabric API a mod has no language files.
     private static final KeyMapping TOGGLE = Version.key("NaifuHeart ナイフ切替", Version.TOGGLE);
     private static final KeyMapping INSPECT = Version.key("NaifuHeart インスペクト", Version.INSPECT);
+    private static final KeyMapping SWITCH = Version.key("NaifuHeart ナイフ変更", Version.SWITCH);
 
     private final Minecraft client = Minecraft.getInstance();
 
@@ -21,9 +22,10 @@ public final class ThisGame implements Game {
     /** Adds ours to the key settings. */
     public static KeyMapping[] withKeys(KeyMapping[] keys) {
         if (Arrays.asList(keys).contains(TOGGLE)) return keys;
-        KeyMapping[] all = Arrays.copyOf(keys, keys.length + 2);
+        KeyMapping[] all = Arrays.copyOf(keys, keys.length + 3);
         all[keys.length] = TOGGLE;
         all[keys.length + 1] = INSPECT;
+        all[keys.length + 2] = SWITCH;
         return all;
     }
 
@@ -33,6 +35,12 @@ public final class ThisGame implements Game {
     @Override public boolean toggled() {
         boolean pressed = false;
         while (TOGGLE.consumeClick()) pressed = !pressed;
+        return pressed;
+    }
+
+    @Override public boolean switched() {
+        boolean pressed = false;
+        while (SWITCH.consumeClick()) pressed = true;
         return pressed;
     }
 

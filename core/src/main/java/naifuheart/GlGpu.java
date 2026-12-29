@@ -22,6 +22,7 @@ public final class GlGpu implements Gpu {
     private final boolean samplers = caps.OpenGL33 || caps.GL_ARB_sampler_objects;
     private final int[] programs = new int[Pipe.values().length];
     private final int framebuffer, meshArray, sparkArray, sparkBuffer, uniformBuffer;
+    private int meshVertexBuffer, meshIndexBuffer;
     private boolean checked;
 
     public GlGpu() {
@@ -156,15 +157,19 @@ public final class GlGpu implements Gpu {
     @Override public void geometry(ByteBuffer vertices, ByteBuffer indices) {
         State state = new State();
         try {
+            if (meshVertexBuffer != 0) glDeleteBuffers(meshVertexBuffer);
+            if (meshIndexBuffer != 0) glDeleteBuffers(meshIndexBuffer);
             glBindVertexArray(meshArray);
-            glBindBuffer(GL_ARRAY_BUFFER, glGenBuffers());
+            meshVertexBuffer = glGenBuffers();
+            glBindBuffer(GL_ARRAY_BUFFER, meshVertexBuffer);
             glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
             attribute(0, 3, GL_FLOAT, 40, 0);
             attribute(1, 3, GL_FLOAT, 40, 12);
             attribute(2, 2, GL_FLOAT, 40, 24);
             attribute(3, 4, GL_UNSIGNED_BYTE, 40, 32);
             attribute(4, 4, GL_UNSIGNED_BYTE, 40, 36);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glGenBuffers());
+            meshIndexBuffer = glGenBuffers();
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, meshIndexBuffer);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices, GL_STATIC_DRAW);
         } finally {
             state.restore();

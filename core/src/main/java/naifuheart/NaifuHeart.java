@@ -5,17 +5,25 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import org.lwjgl.system.MemoryUtil;
 
-/** Decides when the knife is in the hand. The version specific parts call {@link #hand} and {@link #frame}. */
+/**
+ * Decides when the active knife is in the hand and manages asynchronous loading and switching between registered knives.
+ * The version-specific adapters call {@link #hand} and {@link #frame}.
+ */
 public final class NaifuHeart {
-    private static final int FILE_SIZE = 63_427_076;
     private static final Object LOCK = new Object();
 
-    private static Knife knife;             // both set by the loading thread
-    private static ByteBuffer file;
-    private static volatile Sounds sounds;
+    private static int generation;
+    private static KnifeSpec pendingSpec;       // set by the loading thread
+    private static Knife pendingKnife;
+    private static ByteBuffer pendingFile;
+    private static Sounds pendingSounds;
+    private static boolean pendingSoundsDone;
 
+    private static Gpu gpu;
+    private static KnifeSpec activeSpec;
     private static Painter painter;
     private static Animator animator;
+    private static Sounds sounds;
     private static boolean ready, broken, wanted;
     private static double lastShown = -100;
     static final Toggle TOGGLE = new Toggle();
@@ -40,39 +48,94 @@ public final class NaifuHeart {
         }
     }
 
-    /** Reads the data in the background. Call once, early. */
+    /** Reads the currently selected knife in the background. Call once, early. */
     public static void load() {
+        load(KnifeRegistry.current());
+    }
+
+    /** Cycles to the next registered knife and begins loading it if more than one is registered. */
+    public static boolean switchKnife() {
+        if (!KnifeRegistry.next()) return false;
+        KnifeSpec next = KnifeRegistry.current();
+        Painter.LOG.info("Switching knife to {}", next.displayName());
+        load(next);
+        return true;
+    }
+
+    /** Selects a registered knife by id and begins loading it if it differs from the current selection. */
+    public static boolean selectKnife(String id) {
+        if (!KnifeRegistry.select(id)) return false;
+        KnifeSpec next = KnifeRegistry.current();
+        Painter.LOG.info("Selecting knife {}", next.displayName());
+        load(next);
+        return true;
+    }
+
+    private static void load(KnifeSpec spec) {
+        final int gen;
+        synchronized (LOCK) {
+            gen = ++generation;
+            if (pendingFile != null) {
+                MemoryUtil.memFree(pendingFile);
+                pendingFile = null;
+            }
+            if (pendingSounds != null) {
+                pendingSounds.close();
+                pendingSounds = null;
+            }
+            pendingSpec = null;
+            pendingKnife = null;
+            pendingSoundsDone = false;
+        }
         Thread thread = new Thread(() -> {
+            ByteBuffer data = null;
             try {
                 double start = seconds();
-                ByteBuffer data = read();
-                Knife loaded = new Knife(data);
+                data = read(spec.modelResource());
+                Knife loaded = new Knife(data, spec);
                 synchronized (LOCK) {
-                    knife = loaded;
-                    file = data;
+                    if (gen != generation) {
+                        MemoryUtil.memFree(data);
+                        return;
+                    }
+                    pendingSpec = spec;
+                    pendingKnife = loaded;
+                    pendingFile = data;
+                    data = null;
                 }
-                Painter.LOG.info("Knife loaded in {} ms", Math.round((seconds() - start) * 1000));
+                Painter.LOG.info("Knife '{}' loaded in {} ms", spec.displayName(), Math.round((seconds() - start) * 1000));
             } catch (Throwable e) {
-                Painter.LOG.error("Could not load the knife", e);
+                if (data != null) MemoryUtil.memFree(data);
+                Painter.LOG.error("Could not load knife '{}'", spec.displayName(), e);
                 return;
             }
+            Sounds loadedSounds = null;
             try {
-                sounds = Sounds.load();
+                loadedSounds = Sounds.load(spec);
             } catch (Throwable e) {
-                Painter.LOG.error("Could not load the sounds; the knife stays silent", e);
+                Painter.LOG.error("Could not load sounds for '{}'; the knife stays silent", spec.displayName(), e);
             }
-        }, "NaifuHeart loader");
+            synchronized (LOCK) {
+                if (gen != generation) {
+                    if (loadedSounds != null) loadedSounds.close();
+                    return;
+                }
+                pendingSounds = loadedSounds;
+                pendingSoundsDone = true;
+            }
+        }, "NaifuHeart loader (" + spec.id() + ")");
         thread.setDaemon(true);
         thread.start();
     }
 
-    static ByteBuffer read() throws IOException {
-        ByteBuffer data = MemoryUtil.memAlloc(FILE_SIZE);
-        try (InputStream in = NaifuHeart.class.getResourceAsStream("/naifuheart/skymage.bin")) {
-            byte[] chunk = new byte[1 << 16];
-            for (int n; (n = in.read(chunk)) > 0;) data.put(chunk, 0, n);
+    static ByteBuffer read(String resource) throws IOException {
+        byte[] bytes;
+        try (InputStream in = NaifuHeart.class.getResourceAsStream(resource)) {
+            if (in == null) throw new IOException("Missing model resource: " + resource);
+            bytes = in.readAllBytes();
         }
-        return data.flip();
+        ByteBuffer data = MemoryUtil.memAlloc(bytes.length);
+        return data.put(bytes).flip();
     }
 
     static double seconds() { return System.nanoTime() / 1e9; }
@@ -80,8 +143,9 @@ public final class NaifuHeart {
     /** Call where the game is about to draw the first-person hands. Returns whether the knife replaces them. */
     public static boolean hand(Game game) {
         wanted = true;
+        if (game.switched()) switchKnife();
         boolean active = TOGGLE.update(game.toggled(), true, game.slot(), game.player());
-        if (!active || !ready || broken) return false;
+        if (!active || !ready || broken || animator == null) return false;
         double t = seconds();
         if (t - lastShown > .3) animator.equip(t);
         lastShown = t;
@@ -95,9 +159,17 @@ public final class NaifuHeart {
         wanted = false;
         if (broken) return;
         try {
-            if (!hand) TOGGLE.update(game.toggled(), false, game.slot(), game.player());
-            if (!ready) prepare(game);
-            else {
+            if (!hand) {
+                if (game.switched()) switchKnife();
+                TOGGLE.update(game.toggled(), false, game.slot(), game.player());
+            }
+            adoptPending(game);
+            if (!ready) {
+                if (painter != null) {
+                    ready = painter.ready();
+                    if (ready) Painter.LOG.info("Knife '{}' ready", activeSpec.displayName());
+                }
+            } else {
                 boolean held = hand && TOGGLE.active;
                 double t = seconds();
                 if (sounds != null) sounds.update(animator, held, t, game.volume());
@@ -109,15 +181,46 @@ public final class NaifuHeart {
         }
     }
 
-    private static void prepare(Game game) {
-        if (painter == null) {
-            synchronized (LOCK) {
-                if (knife == null) return;
-                animator = new Animator(knife);
-                painter = new Painter(knife, file, game.createGpu());
+    private static void adoptPending(Game game) {
+        KnifeSpec nextSpec = null;
+        Knife nextKnife = null;
+        ByteBuffer nextFile = null;
+        Sounds nextSounds = null;
+        boolean adoptSounds = false;
+
+        synchronized (LOCK) {
+            if (pendingKnife != null) {
+                nextSpec = pendingSpec;
+                nextKnife = pendingKnife;
+                nextFile = pendingFile;
+                pendingSpec = null;
+                pendingKnife = null;
+                pendingFile = null;
+            }
+            if (pendingSoundsDone && (nextSpec != null || activeSpec != null)) {
+                nextSounds = pendingSounds;
+                pendingSounds = null;
+                pendingSoundsDone = false;
+                adoptSounds = true;
             }
         }
-        ready = painter.ready();
-        if (ready) Painter.LOG.info("Knife ready");
+
+        if (nextKnife != null) {
+            if (painter != null) painter.destroy();
+            if (sounds != null) {
+                sounds.close();
+                sounds = null;
+            }
+            if (gpu == null) gpu = game.createGpu();
+            activeSpec = nextSpec;
+            animator = new Animator(nextSpec, nextKnife);
+            painter = new Painter(nextSpec, nextKnife, nextFile, gpu);
+            ready = false;
+            lastShown = -100;
+        }
+        if (adoptSounds) {
+            if (sounds != null) sounds.close();
+            sounds = nextSounds;
+        }
     }
 }
