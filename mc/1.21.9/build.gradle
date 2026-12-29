@@ -1,0 +1,9 @@
+plugins { id 'net.fabricmc.fabric-loom-remap' }
+
+ext {
+    minecraft = '1.21.9'
+    range = '>=1.21.9- <1.22-'
+    java = 21
+    shares = 'gl'
+}
+apply from: '../variant.gradle'

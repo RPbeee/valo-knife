@@ -1,0 +1,19 @@
+plugins { id 'java-library' }
+
+// Everything that is the same in all game versions. Minecraft brings LWJGL and SLF4J along.
+def lwjgl = '3.3.1'
+
+repositories { mavenCentral() }
+
+dependencies {
+    compileOnly "org.lwjgl:lwjgl:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-opengl:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-openal:$lwjgl"
+    compileOnly "org.lwjgl:lwjgl-stb:$lwjgl"
+    compileOnly 'org.slf4j:slf4j-api:2.0.1'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

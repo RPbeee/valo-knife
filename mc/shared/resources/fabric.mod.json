@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "naifuheart-mc${id}",
+  "version": "${version}",
+  "name": "NaifuHeart (${minecraft})",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["naifuheart.mc.Entry"]
+  },
+  "mixins": ["naifuheart.mixins.json"],
+  "depends": {
+    "naifuheart": "*",
+    "minecraft": "${range}",
+    "java": ">=${java}"
+  },
+  "custom": {
+    "modmenu": {
+      "badges": ["library"],
+      "parent": "naifuheart"
+    }
+  }
+}

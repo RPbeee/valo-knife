@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "naifuheart.mc.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "client": ["HandMixin", "OptionsMixin", "WorldMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

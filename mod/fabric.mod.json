@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "naifuheart",
+  "version": "${version}",
+  "name": "NaifuHeart",
+  "description": "Skymage Lv2 (purple) with its original motion and effects in first person. 0: equip, click: attacks, Y: inspect.",
+  "environment": "client",
+  "jars": [${jars}],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": ">=1.20 <26.5-",
+    "java": ">=17"
+  }
+}

@@ -1,0 +1,33 @@
+// Shared by all adapters. Each sets: minecraft (version to build against), range, java and optionally shares,
+// a further folder of sources: gl (OpenGL only, up to 26.1) or pearl (the graphics API of 26.3 and later).
+def remap = plugins.hasPlugin('net.fabricmc.fabric-loom-remap')
+
+base { archivesName = "naifuheart-mc${project.name}" }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.ext.minecraft}"
+    if (remap) {
+        mappings loom.officialMojangMappings()
+        modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+    } else {
+        implementation 'net.fabricmc:fabric-loader:0.20.1'
+    }
+    compileOnly project(':core')
+}
+
+sourceSets.main {
+    java.srcDir '../shared/java'
+    if (project.ext.has('shares')) java.srcDir "../${project.ext.shares}/java"
+    resources.srcDir '../shared/resources'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = project.ext.java
+}
+
+processResources {
+    def values = [id: project.name.replace('.', '_'), version: project.version, minecraft: project.name, range: project.ext.range, java: project.ext.java]
+    inputs.properties values
+    filesMatching(['fabric.mod.json', 'naifuheart.mixins.json']) { expand values }
+}

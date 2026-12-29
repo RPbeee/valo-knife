@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'naifuheart'
+include 'core'
+// One adapter per range of game versions. Each is built against the first of its range.
+file('mc').eachDir { if (new File(it, 'build.gradle').exists()) include "mc:${it.name}" }

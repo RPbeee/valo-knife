@@ -1,0 +1,17 @@
+package naifuheart.mc;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import naifuheart.GlGpu;
+import naifuheart.Gpu;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Inventory;
+
+final class Version {
+    static final int TOGGLE = InputConstants.KEY_0, INSPECT = InputConstants.KEY_Y;
+
+    static KeyMapping key(String name, int code) { return new KeyMapping(name, code, "key.categories.misc"); }
+    static int slot(Inventory inventory) { return inventory.selected; }
+    static Gpu createGpu() { return new GlGpu(); }
+    static Object target(Minecraft client) { return GlGpu.wrap(client.getMainRenderTarget().getColorTextureId()); }
+}

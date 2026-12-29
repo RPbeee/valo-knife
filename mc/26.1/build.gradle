@@ -1,0 +1,9 @@
+plugins { id 'net.fabricmc.fabric-loom' }
+
+ext {
+    minecraft = '26.1'
+    range = '>=26.1- <26.2-'
+    java = 25
+    shares = 'gl'
+}
+apply from: '../variant.gradle'

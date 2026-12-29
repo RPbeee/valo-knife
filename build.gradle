@@ -1,0 +1,35 @@
+// Before 26.1 Minecraft is obfuscated and the adapters are remapped; since then they are not.
+plugins {
+    id 'base'
+    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
+    id 'net.fabricmc.fabric-loom-remap' version '1.20.2' apply false
+}
+
+allprojects {
+    group = 'naifuheart'
+    version = rootProject.mod_version
+}
+
+evaluationDependsOnChildren()
+
+// The mod: everything common, the data, and one nested jar per range of game versions, of which Fabric loads the one that fits.
+def adapters = subprojects.findAll { it.path.startsWith(':mc:') }
+def mod = tasks.register('mod', Jar) {
+    destinationDirectory = layout.projectDirectory.dir('dist')
+    archiveFileName = "NaifuHeart-${version}-fabric-mc1.20-26.4.jar"
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    from project(':core').sourceSets.main.output
+    from('mod') {
+        filesMatching('fabric.mod.json') {
+            expand version: project.version, jars: adapters.collect { "{\"file\": \"META-INF/jars/${it.name}.jar\"}" }.join(', ')
+        }
+    }
+    adapters.each { adapter ->
+        from(adapter.tasks.named(adapter.plugins.hasPlugin('net.fabricmc.fabric-loom-remap') ? 'remapJar' : 'jar')) {
+            into 'META-INF/jars'
+            rename { "${adapter.name}.jar" }
+        }
+    }
+}
+tasks.named('assemble') { dependsOn mod }
