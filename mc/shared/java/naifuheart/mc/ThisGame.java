@@ -46,7 +46,8 @@ public final class ThisGame implements Game {
 
     @Override public boolean attacks() { return client.options.keyAttack.isDown(); }
     @Override public boolean usesAlternate() { return client.options.keyUse.isDown(); }
-    @Override public boolean inspects() { return INSPECT.isDown(); }
+    @Override public boolean inspects() { return Version.isDown(client, INSPECT); }
+    @Override public void notifyKnife(String name) { Version.notify(client, "NaifuHeart: " + name); }
     @Override public float volume() {
         return client.options.getSoundSourceVolume(SoundSource.MASTER) * client.options.getSoundSourceVolume(SoundSource.PLAYERS);
     }

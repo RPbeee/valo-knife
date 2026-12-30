@@ -143,7 +143,7 @@ public final class NaifuHeart {
     /** Call where the game is about to draw the first-person hands. Returns whether the knife replaces them. */
     public static boolean hand(Game game) {
         wanted = true;
-        if (game.switched()) switchKnife();
+        if (game.switched() && switchKnife()) game.notifyKnife(KnifeRegistry.current().displayName());
         boolean active = TOGGLE.update(game.toggled(), true, game.slot(), game.player());
         if (!active || !ready || broken || animator == null) return false;
         double t = seconds();
@@ -160,7 +160,7 @@ public final class NaifuHeart {
         if (broken) return;
         try {
             if (!hand) {
-                if (game.switched()) switchKnife();
+                if (game.switched() && switchKnife()) game.notifyKnife(KnifeRegistry.current().displayName());
                 TOGGLE.update(game.toggled(), false, game.slot(), game.player());
             }
             adoptPending(game);

@@ -14,6 +14,9 @@ public interface Game {
     /** Whether the knife-switch key was pressed since the last call. */
     default boolean switched() { return false; }
 
+    /** Optional feedback hook when the active knife changes (e.g., action bar message). */
+    default void notifyKnife(String name) {}
+
     boolean attacks();
     boolean usesAlternate();
     boolean inspects();
