@@ -135,6 +135,9 @@ public interface KnifeSpec {
     /** Optional wisp look for a partially formed/breaking section; return null to skip the wisp pass. */
     default Look wispLook(Animator anim, double t, int section, Look base) { return null; }
 
+    /** Whether clip-to-clip blend-in also smoothly blends the weapon grip bones and weapon parts. */
+    default boolean blendWeaponIn() { return true; }
+
     /** Emits any custom view-space sparks/trails/flashes for this frame. */
     default void buildEffects(Animator anim, double t, Knife.Pose pose, float[][] bones, FxBuilder fx) {}
 }

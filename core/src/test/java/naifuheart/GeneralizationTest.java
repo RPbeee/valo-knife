@@ -221,6 +221,39 @@ final class GeneralizationTest {
                 assertEquals(oggSize, sb.remaining(), id + " Ogg payload size mismatch");
                 assertEquals(0x5367674F, sb.getInt(), id + " missing OggS magic");
             }
+
+            // Verify smooth inspect loop wrap & exit continuity on looping knives
+            KnifeSpec.InspectLoop loop = spec.clips().inspectLoop();
+            if (loop != null) {
+                Animator loopAnim = new Animator(spec, knife);
+                loopAnim.update(0.0, false, false, true);
+                loopAnim.update(0.05, false, false, false);
+                double wrapT = loop.endFrame() / Knife.FRAME_RATE;
+                Knife.Pose beforeWrap = knife.newPose(), afterWrap = knife.newPose();
+                loopAnim.pose(wrapT - 0.0005, beforeWrap);
+                loopAnim.pose(wrapT + 0.0005, afterWrap);
+                for (int b = 0; b < knife.armsCount; ++b) {
+                    int o = b * Knife.ARM_KEY;
+                    double dot = Math.abs(beforeWrap.arms[o] * afterWrap.arms[o] + beforeWrap.arms[o + 1] * afterWrap.arms[o + 1]
+                            + beforeWrap.arms[o + 2] * afterWrap.arms[o + 2] + beforeWrap.arms[o + 3] * afterWrap.arms[o + 3]);
+                    double deg = 2.0 * Math.toDegrees(Math.acos(Math.min(1.0, dot)));
+                    assertTrue(deg < 3.0, id + " loop wrap jump on arm bone " + b + ": " + deg + " deg");
+                }
+
+                // Exit inspect loop mid-spin -> must blend smoothly without teleporting
+                double exitT = wrapT + 0.08;
+                Knife.Pose beforeExit = knife.newPose(), rightAfterExit = knife.newPose();
+                loopAnim.pose(exitT, beforeExit);
+                int pid = loopAnim.playId;
+                loopAnim.update(exitT, false, false, true);
+                assertEquals(pid, loopAnim.playId, id + " exit must not increment playId");
+                loopAnim.pose(exitT + 0.001, rightAfterExit);
+                int rpo = knife.rightPoint * Knife.ARM_KEY;
+                double dot = Math.abs(beforeExit.arms[rpo] * rightAfterExit.arms[rpo] + beforeExit.arms[rpo + 1] * rightAfterExit.arms[rpo + 1]
+                        + beforeExit.arms[rpo + 2] * rightAfterExit.arms[rpo + 2] + beforeExit.arms[rpo + 3] * rightAfterExit.arms[rpo + 3]);
+                double exitDeg = 2.0 * Math.toDegrees(Math.acos(Math.min(1.0, dot)));
+                assertTrue(exitDeg < 2.0, id + " loop exit snapped R_WeaponPoint by " + exitDeg + " deg");
+            }
         }
     }
 

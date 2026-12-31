@@ -44,6 +44,7 @@ public final class SkymageKnife implements KnifeSpec {
     @Override public int legacyMaterials() { return MATERIALS; }
     @Override public int legacyClips() { return CLIPS; }
     @Override public Clips clips() { return CLIP_CONFIG; }
+    @Override public boolean blendWeaponIn() { return false; }
 
     @Override public int shaderMode(Knife knife, int section) {
         int mat = knife.sections[section].material();
