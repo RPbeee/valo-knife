@@ -120,8 +120,11 @@ final class GeneralizationTest {
         assertTrue(anim.playing(3.1));
         assertEquals(20f, anim.frame(3.1), 1e-2f);
 
-        // Pressing inspect again exits loop and finishes outro
+        // Pressing inspect again exits loop and finishes outro without changing playId
+        int inspectPlayId = anim.playId;
         anim.update(3.1, false, false, true);
+        assertEquals(inspectPlayId, anim.playId);
+        assertFalse(anim.inspectLooping);
         assertTrue(anim.playing(3.15));
         anim.update(5.0, false, false, false);
         assertEquals(0, anim.clip);
@@ -183,12 +186,40 @@ final class GeneralizationTest {
             assertEquals(knife.boneCount, bones.length);
 
             if (spec.soundResource() != null) {
+                byte[] soundBytes;
                 try (InputStream in = Knife.class.getResourceAsStream(spec.soundResource())) {
                     assertNotNull(in, "Missing sounds for " + id);
-                    byte[] header = in.readNBytes(4);
-                    int magic = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt();
-                    assertEquals(0x3153484E, magic, "Invalid NHS1 header for " + id);
+                    soundBytes = in.readAllBytes();
                 }
+                ByteBuffer sb = ByteBuffer.wrap(soundBytes).order(ByteOrder.LITTLE_ENDIAN);
+                assertEquals(0x3153484E, sb.getInt(), "Invalid NHS1 header for " + id);
+                int clipMarks = sb.getInt();
+                assertTrue(clipMarks >= knife.clipCount, id + " marks count");
+                for (int c = 0; c < clipMarks; ++c) {
+                    int mc = sb.getInt();
+                    sb.position(sb.position() + mc * 4);
+                }
+                int takeCount = sb.getInt();
+                assertTrue(takeCount > 0, "No takes for " + id);
+                KnifeSpec.InspectLoop loop = spec.clips().inspectLoop();
+                int loopClip = spec.clips().inspect() + 1;
+                int loopPeriodSamples = loop == null ? 0 : Math.round((loop.endFrame() - loop.startFrame()) / Knife.FRAME_RATE * Sounds.RATE);
+                boolean foundLoop = false;
+                for (int i = 0; i < takeCount; ++i) {
+                    int tc = sb.getInt();
+                    int first = sb.getInt();
+                    int count = sb.getInt();
+                    assertTrue(first >= 0 && count > 0, id + " invalid take bounds");
+                    if (loop != null && tc == loopClip) {
+                        foundLoop = true;
+                        assertEquals(0, count % loopPeriodSamples,
+                                id + " loop take samples (" + count + ") must be exact multiple of animation loop period (" + loopPeriodSamples + ")");
+                    }
+                }
+                if (loop != null) assertTrue(foundLoop, id + " missing seamless inspect loop take at clip " + loopClip);
+                int oggSize = sb.getInt();
+                assertEquals(oggSize, sb.remaining(), id + " Ogg payload size mismatch");
+                assertEquals(0x5367674F, sb.getInt(), id + " missing OggS magic");
             }
         }
     }

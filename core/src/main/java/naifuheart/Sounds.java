@@ -38,7 +38,10 @@ final class Sounds {
     private final Voice[] voices = {new Voice(), new Voice(), new Voice(), new Voice()};
     private final Random random = new Random();
     private Voice current;
-    private double heard = -100;            // start of the clip that `current` belongs to
+    private Voice loopVoice;
+    private boolean pendingLoop;
+    private double loopStart;
+    private int heardPlayId = -1;           // playId of the clip that `current` belongs to
     private int lastTake = -1;
     private boolean broken;
 
@@ -111,6 +114,8 @@ final class Sounds {
             }
         }
         current = null;
+        loopVoice = null;
+        pendingLoop = false;
         if (audio != null) {
             LibCStdlib.free(audio);
             audio = null;
@@ -121,22 +126,43 @@ final class Sounds {
     void update(Animator animator, boolean held, double t, float volume) {
         if (broken || audio == null) return;
         try {
-            boolean begins = held && animator.clip != clips.idle() && animator.at != heard, active = false;
+            boolean begins = held && animator.clip != clips.idle() && animator.playId != heardPlayId, active = pendingLoop;
             for (Voice v : voices) active |= v.active;
             if (!begins && !active) return;
             if (!open()) {
-                if (begins) heard = animator.at;
+                if (begins) heardPlayId = animator.playId;
                 return;
             }
             // Older versions of the game give the master volume to the listener, newer ones to every source.
             float listener = AL10.alGetListenerf(AL10.AL_GAIN);
             volume = listener > 0 ? volume / listener : 0;
             if (begins) {
-                heard = animator.at;
+                heardPlayId = animator.playId;
+                if (loopVoice != null) {
+                    loopVoice.stop(t - loopVoice.start + FADE, t);
+                    loopVoice = null;
+                }
+                pendingLoop = false;
                 play(animator.clip, animator.at, t, volume);
+                if (animator.clip == clips.inspect() && clips.inspectLoop() != null && hasTakes(clips.inspect() + 1)) {
+                    pendingLoop = true;
+                    loopStart = animator.at + clips.inspectLoop().startFrame() / (double) Knife.FRAME_RATE;
+                }
             } else if (!held && current != null) {
                 current.stop(end(current.clip, t - current.start, false), t);
                 current = null;
+            }
+            boolean inLoop = held && animator.inspectLooping && animator.clip == clips.inspect() && animator.playId == heardPlayId;
+            if (pendingLoop) {
+                if (!inLoop) pendingLoop = false;
+                else if (t >= loopStart) {
+                    playLoop(clips.inspect() + 1, loopStart, t, volume);
+                    pendingLoop = false;
+                }
+            }
+            if (loopVoice != null && !inLoop) {
+                loopVoice.stop(t - loopVoice.start + FADE, t);
+                loopVoice = null;
             }
             for (Voice v : voices) {
                 if (!v.active) continue;
@@ -192,6 +218,7 @@ final class Sounds {
         voice.fade = CROSS;
         voice.active = true;
         AL10.alSourcei(voice.source, AL10.AL_BUFFER, buffers[take]);
+        AL10.alSourcei(voice.source, AL10.AL_LOOPING, AL10.AL_FALSE);
         AL10.alSourcef(voice.source, AL10.AL_GAIN, LEVEL * volume);
         // Only catch up after a hitch: the first milliseconds are the punch of the swing.
         if (t - start > .05) AL10.alSourcef(voice.source, AL11.AL_SEC_OFFSET, (float) Math.min(t - start, voice.end - start - .01));
@@ -201,12 +228,54 @@ final class Sounds {
         if (error != 0) Painter.LOG.warn("OpenAL error {} while playing", Integer.toHexString(error));
     }
 
-    /** One of the takes of this clip, but not the same twice in a row. */
+    private void playLoop(int clip, double start, double t, float volume) {
+        int take = choose(clip);
+        if (take < 0) return;
+        Voice voice = voices[0];
+        for (Voice v : voices) {
+            if (!v.active) {
+                voice = v;
+                break;
+            }
+            if (v != current && (voice == current || v.start < voice.start)) voice = v;
+        }
+        AL10.alSourceStop(voice.source);
+        if (buffers[take] == 0) {
+            Take part = takes[take];
+            buffers[take] = AL10.alGenBuffers();
+            AL10.alBufferData(buffers[take], AL10.AL_FORMAT_STEREO16, audio.slice(part.first * 2, part.count * 2), RATE);
+        }
+        voice.clip = clip;
+        voice.start = start;
+        voice.end = Double.POSITIVE_INFINITY;
+        voice.fade = FADE;
+        voice.active = true;
+        AL10.alSourcei(voice.source, AL10.AL_BUFFER, buffers[take]);
+        AL10.alSourcei(voice.source, AL10.AL_LOOPING, AL10.AL_TRUE);
+        AL10.alSourcef(voice.source, AL10.AL_GAIN, LEVEL * volume);
+        double dur = (double) takes[take].count / RATE;
+        double offset = dur > 0 ? Math.max(t - start, 0) % dur : 0;
+        if (offset > .005) AL10.alSourcef(voice.source, AL11.AL_SEC_OFFSET, (float) offset);
+        AL10.alSourcePlay(voice.source);
+        loopVoice = voice;
+        int error = AL10.alGetError();
+        if (error != 0) Painter.LOG.warn("OpenAL error {} while playing loop", Integer.toHexString(error));
+    }
+
+    private boolean hasTakes(int clip) {
+        for (Take t : takes) if (t.clip == clip) return true;
+        return false;
+    }
+
+    /** One of the takes of this clip, avoiding the same twice in a row when alternatives exist. */
     private int choose(int clip) {
-        int count = 0, pick = -1;
-        for (int i = 0; i < takes.length; ++i)
-            if (takes[i].clip == clip && i != lastTake && random.nextInt(++count) == 0) pick = i;
-        return lastTake = pick;
+        int count = 0, pick = -1, fallback = -1;
+        for (int i = 0; i < takes.length; ++i) {
+            if (takes[i].clip != clip) continue;
+            fallback = i;
+            if (i != lastTake && random.nextInt(++count) == 0) pick = i;
+        }
+        return lastTake = pick >= 0 ? pick : fallback;
     }
 
     /** Whether there is an output. The game closes it and opens another when the device or the resources change. */
@@ -216,6 +285,8 @@ final class Sounds {
         if (first != 0 && AL10.alIsSource(first) && AL10.alGetSourcef(first, AL10.AL_REFERENCE_DISTANCE) == MARK) return true;
         Arrays.fill(buffers, 0);
         current = null;
+        loopVoice = null;
+        pendingLoop = false;
         AL10.alGetError();
         for (Voice v : voices) {
             v.active = false;

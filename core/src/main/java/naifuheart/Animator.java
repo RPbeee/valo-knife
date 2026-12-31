@@ -12,13 +12,13 @@ final class Animator {
     final KnifeSpec spec;
     final KnifeSpec.Clips clips;
     final Knife knife;
-    int clip, last;
+    int clip, last, playId;
     double at = -100, lastAt = -100;
     private double clicked = -100;
     private int pending;
     private int altCursor;
     private boolean attackWas, altWas, inspectWas;
-    private boolean inspectLooping;
+    boolean inspectLooping;
     private float[] from;                   // arms to blend from, if any
 
     Animator(KnifeSpec spec, Knife knife) {
@@ -58,6 +58,7 @@ final class Animator {
         lastAt = at;
         clip = next;
         at = start;
+        ++playId;
         inspectLooping = next == clips.inspect() && clips.inspectLoop() != null;
     }
 
